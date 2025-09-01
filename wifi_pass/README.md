@@ -9,7 +9,7 @@ A modern, feature-rich CLI tool for managing Wi-Fi passwords on Windows with an 
 - 🎯 **Profile Management** - Connect, delete, and export Wi-Fi profiles
 - 💾 **Export Options** - Export profiles to JSON or netsh format
 - 🔄 **Real-time Updates** - See current connection status
-- 🎨 **Beautiful TUI** - Modern terminal interface with colors and styling
+- 🎨 **Beautiful TUI** - Modern terminal interface with colors and stylingkv
 
 ## 🚀 Installation
 
@@ -252,4 +252,4 @@ MIT License - see LICENSE file for details
 
 ---
 
-**Made with ❤️ for Windows Wi-Fi management**
+**Made with ❤️ by Utsav-56 for Windows Wi-Fi management**
