@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"wifi-manager/core"
 
@@ -40,6 +41,10 @@ type Model struct {
 	exportPath  string
 	err         error
 
+	// timer info
+	loadDuration time.Duration
+	isLoading    bool
+
 	// Styles
 	baseStyle    lipgloss.Style
 	headerStyle  lipgloss.Style
@@ -52,6 +57,11 @@ type profilesLoadedMsg []core.WifiProfile
 type currentSSIDMsg string
 type errorMsg error
 type successMsg string
+type loadStartMsg struct{}
+type profilesLoadedWithTimingMsg struct {
+	profiles []core.WifiProfile
+	duration time.Duration
+}
 
 func InitialModel() Model {
 	// Create table columns
@@ -117,17 +127,25 @@ func InitialModel() Model {
 
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
-		loadProfiles,
+		func() tea.Msg { return loadStartMsg{} },
+		loadProfilesWithTiming(),
 		getCurrentSSID,
 	)
 }
 
-func loadProfiles() tea.Msg {
-	profiles, err := core.GetAllProfiles()
-	if err != nil {
-		return errorMsg(err)
+func loadProfilesWithTiming() tea.Cmd {
+	return func() tea.Msg {
+		startTime := time.Now()
+		profiles, err := core.GetAllProfiles()
+		duration := time.Since(startTime)
+
+		if err != nil {
+			return errorMsg(err)
+		}
+
+		// Create a combined message with timing info
+		return profilesLoadedWithTimingMsg{profiles: profiles, duration: duration}
 	}
-	return profilesLoadedMsg(profiles)
 }
 
 func getCurrentSSID() tea.Msg {
@@ -158,6 +176,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.profiles = []core.WifiProfile(msg)
 		m.table = m.rebuildTable()
 		m.message = fmt.Sprintf("Loaded %d Wi-Fi profiles", len(m.profiles))
+
+	case profilesLoadedWithTimingMsg:
+		m.profiles = msg.profiles
+		m.loadDuration = msg.duration
+		m.isLoading = false
+		m.table = m.rebuildTable()
+		m.message = fmt.Sprintf("Loaded %d Wi-Fi profiles in %.2f seconds", len(m.profiles), msg.duration.Seconds())
+
+	case loadStartMsg:
+		m.isLoading = true
+		m.message = "Loading Wi-Fi profiles..."
 
 	case currentSSIDMsg:
 		m.currentSSID = string(msg)
@@ -200,6 +229,8 @@ func (m Model) handleTableKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 
 	case "d":
+		return m, nil
+		//Deadly code to delete the profile
 		// Delete selected profile
 		if row := m.table.HighlightedRow(); row.Data != nil {
 			ssid := fmt.Sprintf("%v", row.Data[colSSID])
@@ -219,7 +250,11 @@ func (m Model) handleTableKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "r":
-		return m, tea.Batch(loadProfiles, getCurrentSSID)
+		return m, tea.Batch(
+			func() tea.Msg { return loadStartMsg{} },
+			loadProfilesWithTiming(),
+			getCurrentSSID,
+		)
 	}
 
 	var cmd tea.Cmd
@@ -300,7 +335,11 @@ func (m Model) deleteProfile(ssid string) (tea.Model, tea.Cmd) {
 		m.message = fmt.Sprintf("Failed to delete %s: %v", ssid, err)
 	} else {
 		m.message = fmt.Sprintf("Successfully deleted %s", ssid)
-		return m, tea.Batch(loadProfiles, getCurrentSSID)
+		return m, tea.Batch(
+			func() tea.Msg { return loadStartMsg{} },
+			loadProfilesWithTiming(),
+			getCurrentSSID,
+		)
 	}
 	return m, nil
 }
@@ -413,7 +452,11 @@ func (m Model) renderTableView() string {
 	}
 
 	if m.message != "" {
-		content = append(content, m.messageStyle.Render(m.message))
+		messageText := m.message
+		if m.isLoading {
+			messageText = "⏳ " + messageText
+		}
+		content = append(content, m.messageStyle.Render(messageText))
 	}
 
 	help := m.helpStyle.Render(
