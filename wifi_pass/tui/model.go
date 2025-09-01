@@ -182,7 +182,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadDuration = msg.duration
 		m.isLoading = false
 		m.table = m.rebuildTable()
-		m.message = fmt.Sprintf("Loaded %d Wi-Fi profiles in %.2f seconds", len(m.profiles), msg.duration.Seconds())
+		speedIndicator := "🚀"
+		if msg.duration.Seconds() > 15 {
+			speedIndicator = "🐌"
+		} else if msg.duration.Seconds() > 5 {
+			speedIndicator = "⚡"
+		}
+		m.message = fmt.Sprintf("%s Loaded %d Wi-Fi profiles in %.2f seconds (optimized)", 
+			speedIndicator, len(m.profiles), msg.duration.Seconds())
 
 	case loadStartMsg:
 		m.isLoading = true

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 )
 
 type WifiProfile struct {
@@ -142,8 +143,219 @@ func ExportProfiles(folder string) error {
 	return nil
 }
 
-// GetAllProfiles retrieves detailed information for all Wi-Fi profiles
+// GetAllProfiles retrieves detailed information for all Wi-Fi profiles using concurrent processing
 func GetAllProfiles() ([]WifiProfile, error) {
+	ssids, err := GetAllSSIDs()
+	if err != nil {
+		return nil, err
+	}
+
+	// Use the super-optimized batch version for best performance
+	return GetAllProfilesBatch(ssids)
+}
+
+// GetAllProfilesBatch - Ultra-optimized version using batch PowerShell operations
+func GetAllProfilesBatch(ssids []string) ([]WifiProfile, error) {
+	if len(ssids) == 0 {
+		return []WifiProfile{}, nil
+	}
+
+	// Process in batches to avoid command line length limits
+	batchSize := 5
+	var allProfiles []WifiProfile
+	
+	for i := 0; i < len(ssids); i += batchSize {
+		end := i + batchSize
+		if end > len(ssids) {
+			end = len(ssids)
+		}
+		
+		batch := ssids[i:end]
+		profiles, err := processBatch(batch)
+		if err != nil {
+			// Fallback to concurrent processing for this batch
+			profiles, _ = GetAllProfilesConcurrent(batch)
+		}
+		
+		allProfiles = append(allProfiles, profiles...)
+	}
+	
+	return allProfiles, nil
+}
+
+// processBatch processes a batch of SSIDs in a single PowerShell call
+func processBatch(ssids []string) ([]WifiProfile, error) {
+	if len(ssids) == 0 {
+		return []WifiProfile{}, nil
+	}
+
+	// Build PowerShell script to get all profile info in one call
+	psScript := `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$profiles = @()
+`
+	
+	for _, ssid := range ssids {
+		psScript += fmt.Sprintf(`
+try {
+    $profile = @{ssid='%s'; password=''; security=''}
+    
+    # Get password
+    $pass = (netsh wlan show profile name="%s" key=clear 2>$null |
+      Select-String 'Key Content' |
+      ForEach-Object { ($_ -split ':',2)[1].Trim() } |
+      Select-Object -First 1)
+    if ($pass) { $profile.password = $pass }
+    
+    # Get security
+    $security = (netsh wlan show profile name="%s" 2>$null |
+      Select-String 'Authentication\s*:\s*(.+)' |
+      ForEach-Object { $_.Matches.Groups[1].Value.Trim() } |
+      Select-Object -First 1)
+    if ($security) { $profile.security = $security }
+    
+    $profiles += $profile
+} catch {
+    $profiles += @{ssid='%s'; password=''; security=''}
+}
+`, ssid, ssid, ssid, ssid)
+	}
+	
+	psScript += `
+$profiles | ConvertTo-Json
+`
+
+	cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psScript)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("batch processing failed: %v", err)
+	}
+
+	// Parse the JSON response
+	var rawProfiles []map[string]interface{}
+	if err := json.Unmarshal(out, &rawProfiles); err != nil {
+		// Handle single profile case
+		var singleProfile map[string]interface{}
+		if err := json.Unmarshal(out, &singleProfile); err != nil {
+			return nil, fmt.Errorf("failed to parse batch JSON: %v", err)
+		}
+		rawProfiles = []map[string]interface{}{singleProfile}
+	}
+
+	// Convert to WifiProfile structs
+	var profiles []WifiProfile
+	for _, raw := range rawProfiles {
+		profile := WifiProfile{}
+		if ssid, ok := raw["ssid"].(string); ok {
+			profile.SSID = ssid
+		}
+		if password, ok := raw["password"].(string); ok {
+			profile.Password = password
+		}
+		if security, ok := raw["security"].(string); ok {
+			profile.Security = security
+		}
+		profiles = append(profiles, profile)
+	}
+
+	return profiles, nil
+}
+
+// GetAllProfilesConcurrent fetches profile information concurrently for better performance
+func GetAllProfilesConcurrent(ssids []string) ([]WifiProfile, error) {
+	if len(ssids) == 0 {
+		return []WifiProfile{}, nil
+	}
+
+	// Create channels for work distribution and results
+	type profileJob struct {
+		ssid  string
+		index int
+	}
+
+	type profileResult struct {
+		profile WifiProfile
+		index   int
+		err     error
+	}
+
+	// Create worker pool - use up to 10 workers to avoid overwhelming the system
+	maxWorkers := 10
+	if len(ssids) < maxWorkers {
+		maxWorkers = len(ssids)
+	}
+
+	jobs := make(chan profileJob, len(ssids))
+	results := make(chan profileResult, len(ssids))
+
+	// Start workers
+	var wg sync.WaitGroup
+	for i := 0; i < maxWorkers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for job := range jobs {
+				profile := WifiProfile{SSID: job.ssid}
+				
+				// Fetch password and security info concurrently for this profile
+				var passwordWg sync.WaitGroup
+				passwordWg.Add(2)
+				
+				go func() {
+					defer passwordWg.Done()
+					if password, err := GetPasswordFor(job.ssid); err == nil {
+						profile.Password = password
+					}
+				}()
+				
+				go func() {
+					defer passwordWg.Done()
+					if security, err := GetSecurityType(job.ssid); err == nil {
+						profile.Security = security
+					}
+				}()
+				
+				passwordWg.Wait()
+				
+				results <- profileResult{
+					profile: profile,
+					index:   job.index,
+					err:     nil,
+				}
+			}
+		}()
+	}
+
+	// Send jobs to workers
+	go func() {
+		defer close(jobs)
+		for i, ssid := range ssids {
+			jobs <- profileJob{ssid: ssid, index: i}
+		}
+	}()
+
+	// Close results channel when all workers are done
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	// Collect results and maintain original order
+	profiles := make([]WifiProfile, len(ssids))
+	for result := range results {
+		if result.err != nil {
+			// Continue processing even if individual profiles fail
+			profiles[result.index] = WifiProfile{SSID: ssids[result.index]}
+		} else {
+			profiles[result.index] = result.profile
+		}
+	}
+
+	return profiles, nil
+}
+
+// GetAllProfilesSequential - keep the original sequential version as fallback
+func GetAllProfilesSequential() ([]WifiProfile, error) {
 	ssids, err := GetAllSSIDs()
 	if err != nil {
 		return nil, err
