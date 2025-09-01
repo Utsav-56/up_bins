@@ -163,23 +163,23 @@ func GetAllProfilesBatch(ssids []string) ([]WifiProfile, error) {
 	// Process in batches to avoid command line length limits
 	batchSize := 5
 	var allProfiles []WifiProfile
-	
+
 	for i := 0; i < len(ssids); i += batchSize {
 		end := i + batchSize
 		if end > len(ssids) {
 			end = len(ssids)
 		}
-		
+
 		batch := ssids[i:end]
 		profiles, err := processBatch(batch)
 		if err != nil {
 			// Fallback to concurrent processing for this batch
 			profiles, _ = GetAllProfilesConcurrent(batch)
 		}
-		
+
 		allProfiles = append(allProfiles, profiles...)
 	}
-	
+
 	return allProfiles, nil
 }
 
@@ -194,7 +194,7 @@ func processBatch(ssids []string) ([]WifiProfile, error) {
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $profiles = @()
 `
-	
+
 	for _, ssid := range ssids {
 		psScript += fmt.Sprintf(`
 try {
@@ -220,7 +220,7 @@ try {
 }
 `, ssid, ssid, ssid, ssid)
 	}
-	
+
 	psScript += `
 $profiles | ConvertTo-Json
 `
@@ -296,27 +296,27 @@ func GetAllProfilesConcurrent(ssids []string) ([]WifiProfile, error) {
 			defer wg.Done()
 			for job := range jobs {
 				profile := WifiProfile{SSID: job.ssid}
-				
+
 				// Fetch password and security info concurrently for this profile
 				var passwordWg sync.WaitGroup
 				passwordWg.Add(2)
-				
+
 				go func() {
 					defer passwordWg.Done()
 					if password, err := GetPasswordFor(job.ssid); err == nil {
 						profile.Password = password
 					}
 				}()
-				
+
 				go func() {
 					defer passwordWg.Done()
 					if security, err := GetSecurityType(job.ssid); err == nil {
 						profile.Security = security
 					}
 				}()
-				
+
 				passwordWg.Wait()
-				
+
 				results <- profileResult{
 					profile: profile,
 					index:   job.index,

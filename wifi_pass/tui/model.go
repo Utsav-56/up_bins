@@ -45,6 +45,12 @@ type Model struct {
 	loadDuration time.Duration
 	isLoading    bool
 
+	// progressive loading
+	totalProfiles  int
+	loadedProfiles int
+	pendingSSIDs   []string
+	loadStartTime  time.Time
+
 	// Styles
 	baseStyle    lipgloss.Style
 	headerStyle  lipgloss.Style
@@ -62,6 +68,12 @@ type profilesLoadedWithTimingMsg struct {
 	profiles []core.WifiProfile
 	duration time.Duration
 }
+type profileProgressMsg struct {
+	profile core.WifiProfile
+	index   int
+	total   int
+}
+type profilesListMsg []string
 
 func InitialModel() Model {
 	// Create table columns
@@ -128,7 +140,7 @@ func InitialModel() Model {
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		func() tea.Msg { return loadStartMsg{} },
-		loadProfilesWithTiming(),
+		loadProfilesProgressively(),
 		getCurrentSSID,
 	)
 }
@@ -145,6 +157,55 @@ func loadProfilesWithTiming() tea.Cmd {
 
 		// Create a combined message with timing info
 		return profilesLoadedWithTimingMsg{profiles: profiles, duration: duration}
+	}
+}
+
+func loadProfilesProgressively() tea.Cmd {
+	return tea.Batch(
+		func() tea.Msg {
+			// First get the list of SSIDs
+			ssids, err := core.GetAllSSIDs()
+			if err != nil {
+				return errorMsg(err)
+			}
+			return profilesListMsg(ssids)
+		},
+	)
+}
+
+func loadSingleProfile(ssid string, index, total int) tea.Cmd {
+	return func() tea.Msg {
+		// Create profile with basic info first
+		profile := core.WifiProfile{SSID: ssid}
+
+		// Get password and security concurrently
+		passwordChan := make(chan string, 1)
+		securityChan := make(chan string, 1)
+
+		go func() {
+			if password, err := core.GetPasswordFor(ssid); err == nil {
+				passwordChan <- password
+			} else {
+				passwordChan <- ""
+			}
+		}()
+
+		go func() {
+			if security, err := core.GetSecurityType(ssid); err == nil {
+				securityChan <- security
+			} else {
+				securityChan <- ""
+			}
+		}()
+
+		profile.Password = <-passwordChan
+		profile.Security = <-securityChan
+
+		return profileProgressMsg{
+			profile: profile,
+			index:   index,
+			total:   total,
+		}
 	}
 }
 
@@ -188,12 +249,71 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.duration.Seconds() > 5 {
 			speedIndicator = "⚡"
 		}
-		m.message = fmt.Sprintf("%s Loaded %d Wi-Fi profiles in %.2f seconds (optimized)", 
+		m.message = fmt.Sprintf("%s Loaded %d Wi-Fi profiles in %.2f seconds (optimized)",
 			speedIndicator, len(m.profiles), msg.duration.Seconds())
 
 	case loadStartMsg:
 		m.isLoading = true
-		m.message = "Loading Wi-Fi profiles..."
+		m.loadStartTime = time.Now()
+		m.profiles = []core.WifiProfile{}
+		m.loadedProfiles = 0
+		m.totalProfiles = 0
+		m.message = "⏳ Loading Wi-Fi profiles..."
+
+	case profilesListMsg:
+		// Got the list of SSIDs, now start loading them progressively
+		ssids := []string(msg)
+		m.totalProfiles = len(ssids)
+		m.pendingSSIDs = ssids
+		m.profiles = make([]core.WifiProfile, len(ssids))
+
+		// Initialize table with placeholder entries
+		for i, ssid := range ssids {
+			m.profiles[i] = core.WifiProfile{
+				SSID:     ssid,
+				Password: "Loading...",
+				Security: "Loading...",
+			}
+		}
+		m.table = m.rebuildTable()
+		m.message = fmt.Sprintf("📝 Found %d profiles, loading details...", len(ssids))
+
+		// Start loading profiles progressively
+		var cmds []tea.Cmd
+		for i, ssid := range ssids {
+			cmds = append(cmds, loadSingleProfile(ssid, i, len(ssids)))
+		}
+		return m, tea.Batch(cmds...)
+
+	case profileProgressMsg:
+		// Update individual profile as it loads
+		if msg.index < len(m.profiles) {
+			m.profiles[msg.index] = msg.profile
+			m.loadedProfiles++
+
+			// Update table with new data
+			m.table = m.rebuildTable()
+
+			// Update progress message
+			progress := float64(m.loadedProfiles) / float64(m.totalProfiles) * 100
+			m.message = fmt.Sprintf("⚡ Loading profiles... %d/%d (%.0f%%) - %s complete",
+				m.loadedProfiles, m.totalProfiles, progress, msg.profile.SSID)
+
+			// If all profiles are loaded, show completion message
+			if m.loadedProfiles >= m.totalProfiles {
+				duration := time.Since(m.loadStartTime)
+				m.isLoading = false
+				m.loadDuration = duration
+				speedIndicator := "🚀"
+				if duration.Seconds() > 15 {
+					speedIndicator = "🐌"
+				} else if duration.Seconds() > 5 {
+					speedIndicator = "⚡"
+				}
+				m.message = fmt.Sprintf("%s All %d profiles loaded in %.2f seconds (progressive)",
+					speedIndicator, m.totalProfiles, duration.Seconds())
+			}
+		}
 
 	case currentSSIDMsg:
 		m.currentSSID = string(msg)
@@ -259,7 +379,7 @@ func (m Model) handleTableKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		return m, tea.Batch(
 			func() tea.Msg { return loadStartMsg{} },
-			loadProfilesWithTiming(),
+			loadProfilesProgressively(),
 			getCurrentSSID,
 		)
 	}
@@ -344,7 +464,7 @@ func (m Model) deleteProfile(ssid string) (tea.Model, tea.Cmd) {
 		m.message = fmt.Sprintf("Successfully deleted %s", ssid)
 		return m, tea.Batch(
 			func() tea.Msg { return loadStartMsg{} },
-			loadProfilesWithTiming(),
+			loadProfilesProgressively(),
 			getCurrentSSID,
 		)
 	}
@@ -453,11 +573,32 @@ func (m Model) View() string {
 func (m Model) renderTableView() string {
 	header := m.headerStyle.Render("📡 Wi-Fi Password Manager")
 
-	content := []string{
-		header,
-		m.baseStyle.Render(m.table.View()),
+	content := []string{header}
+
+	// Show current SSID prominently at the top
+	if m.currentSSID != "" {
+		currentStyle := lipgloss.NewStyle().
+			Foreground(lipgloss.Color("46")).
+			Background(lipgloss.Color("237")).
+			Bold(true).
+			Padding(0, 1).
+			MarginTop(1).
+			MarginBottom(1)
+
+		currentSSIDBox := currentStyle.Render(fmt.Sprintf("🌐 Currently Connected: %s", m.currentSSID))
+		content = append(content, currentSSIDBox)
 	}
 
+	// Add loading progress if available
+	if m.isLoading && m.totalProfiles > 0 {
+		progressBar := m.renderProgressBar()
+		content = append(content, progressBar)
+	}
+
+	// Add the main table
+	content = append(content, m.baseStyle.Render(m.table.View()))
+
+	// Add status message
 	if m.message != "" {
 		messageText := m.message
 		if m.isLoading {
@@ -466,12 +607,35 @@ func (m Model) renderTableView() string {
 		content = append(content, m.messageStyle.Render(messageText))
 	}
 
+	// Add help text
 	help := m.helpStyle.Render(
 		"Controls: ↑/↓ navigate • Enter: QR code • s: search • d: delete • c: connect • e: export • r: refresh • q: quit",
 	)
 	content = append(content, help)
 
 	return lipgloss.JoinVertical(lipgloss.Left, content...)
+}
+
+func (m Model) renderProgressBar() string {
+	if m.totalProfiles == 0 {
+		return ""
+	}
+
+	progress := float64(m.loadedProfiles) / float64(m.totalProfiles)
+	barWidth := 50
+	filledWidth := int(progress * float64(barWidth))
+
+	filled := strings.Repeat("█", filledWidth)
+	empty := strings.Repeat("░", barWidth-filledWidth)
+
+	progressStyle := lipgloss.NewStyle().
+		Foreground(lipgloss.Color("39")).
+		MarginTop(1)
+
+	progressText := fmt.Sprintf("Progress: [%s%s] %d/%d (%.0f%%)",
+		filled, empty, m.loadedProfiles, m.totalProfiles, progress*100)
+
+	return progressStyle.Render(progressText)
 }
 
 func (m Model) renderQRView() string {

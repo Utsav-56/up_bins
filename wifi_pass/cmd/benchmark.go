@@ -53,7 +53,7 @@ var benchmarkCmd = &cobra.Command{
 
 		fmt.Println("\n📊 Performance Summary:")
 		fmt.Println("- Batch method: Fewest PowerShell calls (best)")
-		fmt.Println("- Concurrent method: Parallel processing (good)")  
+		fmt.Println("- Concurrent method: Parallel processing (good)")
 		fmt.Println("- Sequential method: One-by-one processing (slow)")
 	},
 }
