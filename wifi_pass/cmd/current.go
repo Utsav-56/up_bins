@@ -24,7 +24,7 @@ var currentCmd = &cobra.Command{
 		fmt.Printf("SSID: %s\n", profile.SSID)
 		fmt.Printf("Password: %s\n", profile.Password)
 		fmt.Printf("Security: %s\n", profile.Security)
-		
+
 		if profile.Password == "" {
 			fmt.Println("(Password empty, try running as Administrator.)")
 		}

@@ -53,7 +53,7 @@ var exportCmd = &cobra.Command{
 		}
 
 		jsonExport, _ := cmd.Flags().GetBool("json")
-		
+
 		if jsonExport {
 			// Export to JSON file
 			profiles, err := core.GetAllProfiles()
@@ -61,7 +61,7 @@ var exportCmd = &cobra.Command{
 				fmt.Printf("Error getting profiles: %v\n", err)
 				os.Exit(1)
 			}
-			
+
 			// TODO: Implement JSON export to file
 			fmt.Printf("Would export %d profiles to %s.json\n", len(profiles), path)
 		} else {
@@ -95,7 +95,7 @@ var listCmd = &cobra.Command{
 
 func init() {
 	exportCmd.Flags().BoolP("json", "j", false, "Export to JSON format instead of netsh format")
-	
+
 	rootCmd.AddCommand(deleteCmd)
 	rootCmd.AddCommand(connectCmd)
 	rootCmd.AddCommand(exportCmd)

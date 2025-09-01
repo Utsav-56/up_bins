@@ -39,7 +39,7 @@ type Model struct {
 	message     string
 	exportPath  string
 	err         error
-	
+
 	// Styles
 	baseStyle    lipgloss.Style
 	headerStyle  lipgloss.Style
@@ -336,7 +336,7 @@ func (m Model) rebuildTable() table.Model {
 		if profile.SSID == m.currentSSID {
 			status = "Connected"
 		}
-		
+
 		password := profile.Password
 		if password == "" {
 			password = "[Empty]"
@@ -359,7 +359,7 @@ func (m Model) filterTable(search string) table.Model {
 
 	var filteredProfiles []core.WifiProfile
 	search = strings.ToLower(search)
-	
+
 	for _, profile := range m.profiles {
 		if strings.Contains(strings.ToLower(profile.SSID), search) ||
 			strings.Contains(strings.ToLower(profile.Security), search) {
@@ -373,7 +373,7 @@ func (m Model) filterTable(search string) table.Model {
 		if profile.SSID == m.currentSSID {
 			status = "Connected"
 		}
-		
+
 		password := profile.Password
 		if password == "" {
 			password = "[Empty]"
@@ -406,7 +406,7 @@ func (m Model) View() string {
 
 func (m Model) renderTableView() string {
 	header := m.headerStyle.Render("📡 Wi-Fi Password Manager")
-	
+
 	content := []string{
 		header,
 		m.baseStyle.Render(m.table.View()),
@@ -428,7 +428,7 @@ func (m Model) renderQRView() string {
 	header := m.headerStyle.Render(fmt.Sprintf("🔗 %s", m.message))
 	qr := m.qrStyle.Render(m.qrCode)
 	help := m.helpStyle.Render("Press ESC to return to table view • q: quit")
-	
+
 	return lipgloss.JoinVertical(lipgloss.Left, header, qr, help)
 }
 
@@ -439,9 +439,9 @@ func (m Model) renderSearchView() string {
 		BorderForeground(lipgloss.Color("62")).
 		Padding(0, 1).
 		Render(fmt.Sprintf("Search: %s█", m.searchInput))
-	
+
 	help := m.helpStyle.Render("Type to search • Enter: apply filter • ESC: cancel")
-	
+
 	return lipgloss.JoinVertical(lipgloss.Left, header, searchBox, help)
 }
 
@@ -452,8 +452,8 @@ func (m Model) renderExportView() string {
 		BorderForeground(lipgloss.Color("62")).
 		Padding(0, 1).
 		Render(fmt.Sprintf("Export to: %s█", m.exportPath))
-	
+
 	help := m.helpStyle.Render("Type filename • Enter: export • ESC: cancel")
-	
+
 	return lipgloss.JoinVertical(lipgloss.Left, header, pathBox, help)
 }

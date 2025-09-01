@@ -153,7 +153,7 @@ func GetAllProfiles() ([]WifiProfile, error) {
 	for _, ssid := range ssids {
 		password, _ := GetPasswordFor(ssid)
 		security, _ := GetSecurityType(ssid)
-		
+
 		profiles = append(profiles, WifiProfile{
 			SSID:     ssid,
 			Password: password,

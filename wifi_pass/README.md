@@ -14,11 +14,13 @@ A modern, feature-rich CLI tool for managing Wi-Fi passwords on Windows with an 
 ## 🚀 Installation
 
 ### Prerequisites
+
 - Windows 10/11
 - Go 1.21+ (for building from source)
 - Administrator privileges (for accessing passwords)
 
 ### Build from Source
+
 ```bash
 git clone <repository-url>
 cd wifi-pass
@@ -61,6 +63,7 @@ wifi all
 ```
 
 #### TUI Controls:
+
 - **↑/↓** - Navigate through Wi-Fi profiles
 - **Enter** - Show QR code for selected profile
 - **s** - Search profiles (type to filter)
@@ -72,6 +75,7 @@ wifi all
 - **q** - Quit application
 
 #### TUI Features:
+
 - 🔍 **Search Mode** (`:s`) - Filter profiles by SSID or security type
 - 🔗 **QR Code View** - Interactive QR code display for easy sharing
 - 💾 **Export Dialog** (`:e`) - Export all profiles to custom filename
@@ -113,22 +117,26 @@ wifi --version
 ## 🎯 Use Cases
 
 ### 📱 **Quick Wi-Fi Sharing**
+
 ```bash
 wifi qr  # Generate QR code for guests
 ```
 
 ### 🔍 **Profile Discovery**
+
 ```bash
 wifi all  # Browse all networks with search
 ```
 
 ### 💾 **Backup Management**
+
 ```bash
 wifi export ./backup --json  # Backup all profiles
 wifi list > networks.txt      # Quick profile list
 ```
 
 ### 🔧 **Network Troubleshooting**
+
 ```bash
 wifi current                  # Check current connection
 wifi connect "5G-Network"     # Switch networks
@@ -146,6 +154,7 @@ The interactive table provides a beautiful, modern interface with:
 - **Responsive Design** - Adapts to terminal size
 
 ### Example Table View:
+
 ```
 📡 Wi-Fi Password Manager
 
@@ -163,20 +172,24 @@ Controls: ↑/↓ navigate • Enter: QR code • s: search • d: delete • c:
 ## 🔧 Technical Details
 
 ### Architecture
+
 - **Core Module** (`core/`) - Wi-Fi management functions
 - **TUI Module** (`tui/`) - Bubble Tea interface
 - **CMD Module** (`cmd/`) - Cobra CLI commands
 - **Main** - Application entry point
 
 ### Dependencies
+
 - **Cobra** - CLI framework
-- **Bubble Tea** - TUI framework  
+- **Bubble Tea** - TUI framework
 - **Lipgloss** - Terminal styling
 - **Bubble Table** - Table component
 - **QR Code** - QR code generation
 
 ### Windows Integration
+
 Uses PowerShell and `netsh` commands for:
+
 - Profile enumeration
 - Password retrieval
 - Network management
@@ -192,6 +205,7 @@ Uses PowerShell and `netsh` commands for:
 ## 🐛 Troubleshooting
 
 ### Empty Passwords
+
 ```bash
 # Run as Administrator to access passwords
 # Right-click Command Prompt → "Run as administrator"
@@ -199,6 +213,7 @@ wifi current
 ```
 
 ### Profile Not Found
+
 ```bash
 # Refresh profile list
 wifi list
@@ -208,6 +223,7 @@ wifi pass "Exact-SSID-Name"
 ```
 
 ### Connection Issues
+
 ```bash
 # Check current status
 wifi current

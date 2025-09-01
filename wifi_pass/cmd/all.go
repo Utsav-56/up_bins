@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"os"
 
+	"wifi-manager/tui"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
-	"wifi-manager/tui"
 )
 
 var allCmd = &cobra.Command{
@@ -16,7 +17,7 @@ var allCmd = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 		m := tui.InitialModel()
 		p := tea.NewProgram(m, tea.WithAltScreen())
-		
+
 		if _, err := p.Run(); err != nil {
 			fmt.Printf("Error running TUI: %v\n", err)
 			os.Exit(1)
